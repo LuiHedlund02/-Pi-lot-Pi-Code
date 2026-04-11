@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Pi Code",
+    "slug": "pi-code-mobile",
+    "scheme": "picode",
+    "version": "0.0.1",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.picode.mobile",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Unlocks Pi Code and confirms destructive actions.",
+        "NSLocalNetworkUsageDescription": "Connects to your Pi Code desktop over Tailscale.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
+    },
+    "android": {
+      "package": "dev.picode.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#09090b"
+      },
+      "usesCleartextTraffic": true
+    },
+    "plugins": ["expo-local-authentication", "expo-secure-store"]
+  }
+}

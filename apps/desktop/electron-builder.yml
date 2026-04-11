@@ -1,0 +1,34 @@
+appId: com.picode.app
+productName: "Pi Code"
+directories:
+  output: release
+  buildResources: resources
+files:
+  - "dist-electron/**/*"
+  - "!node_modules"
+extraResources:
+  - from: ../renderer/dist
+    to: renderer
+    filter:
+      - "**/*"
+asar: true
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.developer-tools
+  icon: resources/icon.icns
+win:
+  target:
+    - nsis
+  icon: resources/icon.ico
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Development
+  icon: resources/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false

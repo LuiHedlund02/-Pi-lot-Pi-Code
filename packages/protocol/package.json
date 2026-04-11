@@ -1,0 +1,29 @@
+{
+  "name": "@picode/protocol",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --import tsx/esm src/__tests__/envelope.test.ts"
+  },
+  "dependencies": {
+    "@picode/shared": "workspace:*",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "tsdown": "^0.4.4",
+    "typescript": "^5.7.0"
+  }
+}

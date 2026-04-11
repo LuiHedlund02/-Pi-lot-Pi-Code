@@ -1,0 +1,32 @@
+{
+  "name": "@picode/desktop",
+  "version": "0.0.1",
+  "private": true,
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "node scripts/dev-electron.mjs",
+    "build": "tsdown",
+    "build:all": "pnpm --filter @picode/shared build && pnpm --filter @picode/renderer build && pnpm --filter @picode/desktop build",
+    "package": "electron-builder --config electron-builder.yml",
+    "package:win": "electron-builder --config electron-builder.yml --win",
+    "package:mac": "electron-builder --config electron-builder.yml --mac",
+    "package:linux": "electron-builder --config electron-builder.yml --linux",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@mariozechner/pi-coding-agent": "latest",
+    "@picode/protocol": "workspace:*",
+    "@picode/shared": "workspace:*",
+    "nanoid": "^5",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^3",
+    "@types/ws": "^8.5.12",
+    "electron": "^34",
+    "electron-builder": "^25",
+    "tsdown": "^0.4",
+    "typescript": "^5.7"
+  }
+}

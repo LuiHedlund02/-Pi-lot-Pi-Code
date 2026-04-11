@@ -1,0 +1,27 @@
+{
+  "name": "pi-code",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "build:all": "pnpm --filter @picode/shared build && pnpm --filter @picode/renderer build && pnpm --filter @picode/desktop build",
+    "package": "pnpm build:all && pnpm --filter @picode/desktop package",
+    "package:win": "pnpm build:all && pnpm --filter @picode/desktop package:win",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild",
+      "koffi",
+      "protobufjs"
+    ]
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "playwright": "^1.59.1"
+  }
+}

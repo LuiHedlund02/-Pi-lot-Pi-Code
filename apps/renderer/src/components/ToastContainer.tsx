@@ -34,7 +34,21 @@ export function ToastContainer() {
             key={toast.id}
           >
             <Icon className="size-4 shrink-0" />
-            <span className="flex-1">{toast.message}</span>
+            <span className="min-w-0 flex-1">{toast.message}</span>
+            {toast.action ? (
+              <button
+                className="shrink-0 rounded border border-current/20 px-2 py-1 text-[11px] font-medium transition hover:bg-white/10"
+                onClick={() => {
+                  toast.action?.onClick();
+                  if (toast.action?.dismissOnClick !== false) {
+                    removeToast(toast.id);
+                  }
+                }}
+                type="button"
+              >
+                {toast.action.label}
+              </button>
+            ) : null}
             <button
               className="shrink-0 rounded p-0.5 hover:bg-white/10"
               onClick={() => removeToast(toast.id)}

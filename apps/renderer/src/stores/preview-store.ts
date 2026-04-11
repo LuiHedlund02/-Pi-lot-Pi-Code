@@ -7,6 +7,8 @@ type SetUrlOptions = {
   workspaceId?: string | null;
 };
 
+let detectRequestToken = 0;
+
 interface PreviewStore {
   isOpen: boolean;
   url: string;
@@ -82,22 +84,76 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
     });
   },
   detectServer: async (workspaceCwd, workspaceId) => {
+    const requestToken = ++detectRequestToken;
     set({ detecting: true, lastError: null });
 
     try {
       const result = await api.detectDevServer(workspaceCwd);
+      if (requestToken !== detectRequestToken) {
+        return false;
+      }
+
       if (result?.url) {
         get().setUrl(result.url, { source: "detected", workspaceId });
         return true;
       }
 
-      set({ lastError: "No dev server detected. Try ports 3000, 5173, 8080… or enter a URL manually." });
+      set((state) => {
+        if (requestToken !== detectRequestToken) {
+          return state;
+        }
+
+        const shouldClearStaleDetectedUrl =
+          state.urlSource === "detected"
+          && state.url.trim().length > 0
+          && (state.urlWorkspaceId ?? null) !== (workspaceId ?? null);
+
+        return shouldClearStaleDetectedUrl
+          ? {
+              url: "",
+              urlSource: null,
+              urlWorkspaceId: null,
+              previewStatus: "closed",
+              lastError: "No dev server detected. Try ports 3000, 5173, 8080… or enter a URL manually.",
+            }
+          : {
+              lastError: "No dev server detected. Try ports 3000, 5173, 8080… or enter a URL manually.",
+            };
+      });
       return false;
     } catch (error) {
-      set({ lastError: error instanceof Error ? error.message : "Failed to detect dev server." });
+      if (requestToken !== detectRequestToken) {
+        return false;
+      }
+
+      const message = error instanceof Error ? error.message : "Failed to detect dev server.";
+      set((state) => {
+        if (requestToken !== detectRequestToken) {
+          return state;
+        }
+
+        const shouldClearStaleDetectedUrl =
+          state.urlSource === "detected"
+          && state.url.trim().length > 0
+          && (state.urlWorkspaceId ?? null) !== (workspaceId ?? null);
+
+        return shouldClearStaleDetectedUrl
+          ? {
+              url: "",
+              urlSource: null,
+              urlWorkspaceId: null,
+              previewStatus: "closed",
+              lastError: message,
+            }
+          : {
+              lastError: message,
+            };
+      });
       return false;
     } finally {
-      set({ detecting: false });
+      if (requestToken === detectRequestToken) {
+        set({ detecting: false });
+      }
     }
   },
   setDetecting: (detecting) => {

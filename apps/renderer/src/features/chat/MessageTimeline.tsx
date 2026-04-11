@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { useAutoScroll } from "../../hooks/use-auto-scroll";
 import { useSessionStore } from "../../stores/session-store";
-import { useTimelineStore } from "../../stores/timeline-store";
+import { useTimelineStore, type ThreadCompletion } from "../../stores/timeline-store";
 import { deriveTimelineGroups, estimateTimelineGroupHeight, type TimelineGroup } from "./MessageTimeline.logic";
 import { AssistantMessage } from "./AssistantMessage";
 import { ThinkingBlock } from "./ThinkingBlock";
@@ -76,6 +76,7 @@ function renderTimelineGroup(
   streamingMessageId: string | null,
   streamingText: string,
   streamingThinking: string,
+  threadCompletion: ThreadCompletion | null,
 ) {
   if (group.type === "user") {
     return <UserMessage key={group.key} images={group.node.images} text={group.node.text} />;
@@ -91,6 +92,7 @@ function renderTimelineGroup(
         streamingMessageId={streamingMessageId}
         streamingText={streamingText}
         streamingThinking={streamingThinking}
+        threadCompletion={index === lastResponseIndex ? threadCompletion : null}
         userTimestamp={group.userTimestamp}
       />
     );
@@ -105,6 +107,7 @@ export function MessageTimeline() {
   const streamingMessageId = useTimelineStore((state) => state.streamingMessageId);
   const streamingText = useTimelineStore((state) => state.streamingText);
   const streamingThinking = useTimelineStore((state) => state.streamingThinking);
+  const threadCompletion = useTimelineStore((state) => state.threadCompletion);
   const activeSessionPath = useSessionStore((state) => state.activeSessionPath);
   const timelineRootRef = useRef<HTMLDivElement | null>(null);
   const [timelineWidthPx, setTimelineWidthPx] = useState<number | null>(null);
@@ -238,6 +241,7 @@ export function MessageTimeline() {
                     streamingMessageId,
                     streamingText,
                     streamingThinking,
+                    threadCompletion,
                   )}
                 </div>
               );
@@ -254,8 +258,22 @@ export function MessageTimeline() {
             streamingMessageId,
             streamingText,
             streamingThinking,
+            threadCompletion,
           ),
         )}
+
+        {lastResponseIndex < 0 && threadCompletion ? (
+          <ResponseGroup
+            key="thread-completion-fallback"
+            isActive={false}
+            isStreaming={false}
+            nodes={[]}
+            streamingMessageId={null}
+            streamingText=""
+            streamingThinking=""
+            threadCompletion={threadCompletion}
+          />
+        ) : null}
 
         <div ref={bottomRef} className="h-px w-full" />
       </div>

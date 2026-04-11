@@ -1,12 +1,13 @@
 import type { TimelineNode } from "@picode/shared";
-import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { AssistantMessage } from "./AssistantMessage";
 import { ChangedFilesCard } from "./ChangedFilesCard";
 import { CompactToolList, toolRowDomId } from "./CompactToolList";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { WorkingIndicator } from "./WorkingIndicator";
 import { computeTurnDiffFromToolNodes } from "./turn-diff-utils";
+import type { ThreadCompletion } from "../../stores/timeline-store";
 import { durationBetween, formatClockTime, formatDuration } from "./turn-utils";
 
 // ── Types ──
@@ -20,6 +21,7 @@ interface ResponseGroupProps {
   streamingMessageId: string | null;
   /** Timestamp of the user message that triggered this response group, if any. */
   userTimestamp?: string;
+  threadCompletion?: ThreadCompletion | null;
 }
 
 type ToolTimelineNode = Extract<TimelineNode, { type: "tool_call" | "tool_result" }>;
@@ -169,6 +171,31 @@ function TurnFooter({
   );
 }
 
+function ThreadStatusBlock({ completion }: { completion: ThreadCompletion }) {
+  const isError = completion.state === "error";
+  const Icon = isError ? AlertTriangle : CheckCircle2;
+  const title = isError ? "Thread failed" : completion.state === "finished" ? "Thread finished" : "Thread complete";
+  const secondary = [completion.detail, formatClockTime(completion.finishedAt)].filter(Boolean).join(" • ");
+
+  return (
+    <div
+      className={`mt-4 flex items-start gap-3 rounded-xl border px-3 py-3 text-sm ${
+        isError
+          ? "border-red-500/30 bg-red-500/10 text-red-200"
+          : "border-emerald-500/25 bg-emerald-500/10 text-emerald-200"
+      }`}
+    >
+      <Icon className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">{title}</div>
+        <div className={`mt-1 text-xs ${isError ? "text-red-200/80" : "text-emerald-200/80"}`}>
+          {secondary || (isError ? "The agent stopped with an error." : "The agent finished this thread.")}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main component ──
 
 export function ResponseGroup({
@@ -179,6 +206,7 @@ export function ResponseGroup({
   streamingThinking,
   streamingMessageId,
   userTimestamp,
+  threadCompletion,
 }: ResponseGroupProps) {
   const turns = useMemo(() => splitIntoTurns(nodes), [nodes]);
 
@@ -274,6 +302,8 @@ export function ResponseGroup({
           </div>
         );
       })()}
+
+      {threadCompletion ? <ThreadStatusBlock completion={threadCompletion} /> : null}
     </div>
   );
 }
@@ -294,7 +324,7 @@ interface TurnSectionRendererProps {
   streamingText: string;
   streamingThinking: string;
   userTimestamp?: string;
-  liveStartRef: React.MutableRefObject<number | null>;
+  liveStartRef: MutableRefObject<number | null>;
 }
 
 function TurnSectionRenderer({

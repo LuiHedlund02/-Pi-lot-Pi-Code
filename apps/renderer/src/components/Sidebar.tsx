@@ -55,7 +55,11 @@ function normalizeTagList(tags: string[]): string[] {
     .slice(0, MAX_TAGS);
 }
 
-function getStatusInfo(status: SessionStatus, hasUnread: boolean) {
+function getStatusInfo(
+  status: SessionStatus,
+  hasUnread: boolean,
+  completionState: "completed" | "finished" | "error" | null,
+) {
   switch (status) {
     case "running":
       return { color: "bg-amber-400", label: "Working", animate: true };
@@ -64,8 +68,18 @@ function getStatusInfo(status: SessionStatus, hasUnread: boolean) {
     case "idle":
     default:
       return {
-        color: hasUnread ? "bg-blue-400" : "bg-emerald-400",
-        label: hasUnread ? "New activity" : "Ready",
+        color: completionState === "error"
+          ? "bg-red-400"
+          : hasUnread
+            ? "bg-blue-400"
+            : "bg-emerald-400",
+        label: completionState === "error"
+          ? "Error"
+          : completionState === "finished" || completionState === "completed"
+            ? "Finished"
+            : hasUnread
+              ? "New activity"
+              : "Ready",
         animate: false,
       };
   }
@@ -84,13 +98,15 @@ function SessionItem({ session, workspaceId, activeSessionPath, onOpenContextMen
   // Only the active session subscribes to the timeline store for real-time status.
   // Non-active sessions read from the lightweight activity store.
   const timelineStatus = useTimelineStore((s) => (isActive ? s.status : "idle"));
+  const timelineCompletionState = useTimelineStore((s) => (isActive ? s.threadCompletion?.state ?? null : null));
   const activity = useSessionActivityStore((s) => (isActive ? undefined : s.activities[session.path]));
 
   const status: SessionStatus = isActive
     ? timelineStatus
     : (activity?.status ?? "idle");
   const hasUnread = !isActive && (activity?.hasUnread ?? false);
-  const statusInfo = getStatusInfo(status, hasUnread);
+  const completionState = isActive ? timelineCompletionState : (activity?.completionState ?? null);
+  const statusInfo = getStatusInfo(status, hasUnread, completionState);
 
   return (
     <button

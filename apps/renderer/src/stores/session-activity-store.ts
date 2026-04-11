@@ -1,10 +1,19 @@
 import { create } from "zustand";
 
 type SessionStatus = "idle" | "running" | "error";
+export type ThreadCompletionState = "finished" | "error";
+
+export interface ThreadCompletionEvent {
+  sessionPath: string;
+  state: ThreadCompletionState;
+  occurredAt: string;
+}
 
 interface SessionActivity {
   status: SessionStatus;
   hasUnread: boolean;
+  completionState: ThreadCompletionState | null;
+  completedAt: string | null;
 }
 
 interface SessionActivityStore {
@@ -19,13 +28,14 @@ interface SessionActivityStore {
     sessionPath: string,
     status: SessionStatus,
     isActiveSession: boolean,
-  ) => void;
+    options?: { suppressCompletion?: boolean; completionStateOverride?: ThreadCompletionState | null },
+  ) => ThreadCompletionEvent | null;
 
   /**
    * Handle an error event for any session.
    * Sets status=error and hasUnread=true for non-active sessions.
    */
-  handleErrorEvent: (sessionPath: string, isActiveSession: boolean) => void;
+  handleErrorEvent: (sessionPath: string, isActiveSession: boolean) => ThreadCompletionEvent | null;
 
   /** Clear unread flag for a session (called when user opens it) */
   clearUnread: (sessionPath: string) => void;
@@ -51,21 +61,64 @@ interface SessionActivityStore {
 export const useSessionActivityStore = create<SessionActivityStore>((set) => ({
   activities: {},
 
-  handleStatusEvent: (sessionPath, status, isActiveSession) => {
+  handleStatusEvent: (sessionPath, status, isActiveSession, options) => {
+    let completion: ThreadCompletionEvent | null = null;
+
     set((state) => {
       const prev = state.activities[sessionPath];
       const wasRunning = prev?.status === "running";
+      const suppressCompletion = options?.suppressCompletion === true;
+      const completionStateOverride = options?.completionStateOverride ?? null;
+      const occurredAt = new Date().toISOString();
 
-      // Mark unread when a background session finishes work (running→idle)
-      const becameUnread = !isActiveSession && wasRunning && status === "idle";
+      const finished = !suppressCompletion && wasRunning && status === "idle";
+      const failed = status === "error" && prev?.status !== "error";
+      const completionState = failed
+        ? "error"
+        : finished
+          ? completionStateOverride ?? "finished"
+          : null;
+      const becameUnread = !isActiveSession && (completionState !== null || failed);
+
+      if (completionState) {
+        completion = {
+          sessionPath,
+          state: completionState,
+          occurredAt,
+        };
+      } else if (failed) {
+        completion = {
+          sessionPath,
+          state: "error",
+          occurredAt,
+        };
+      }
 
       const next: SessionActivity = {
         status,
         hasUnread: becameUnread ? true : (prev?.hasUnread ?? false),
+        completionState:
+          status === "running"
+            ? null
+            : completionState
+              ? completionState
+              : (prev?.completionState ?? null),
+        completedAt:
+          status === "running"
+            ? null
+            : completionState || failed
+              ? occurredAt
+              : (prev?.completedAt ?? null),
       };
 
-      // Skip update if nothing changed
-      if (prev && prev.status === next.status && prev.hasUnread === next.hasUnread) {
+      if (
+        prev
+        && prev.status === next.status
+        && prev.hasUnread === next.hasUnread
+        && prev.completionState === next.completionState
+        && prev.completedAt === next.completedAt
+      ) {
+        completion = null;
         return state;
       }
 
@@ -73,20 +126,51 @@ export const useSessionActivityStore = create<SessionActivityStore>((set) => ({
         activities: { ...state.activities, [sessionPath]: next },
       };
     });
+
+    return completion;
   },
 
   handleErrorEvent: (sessionPath, isActiveSession) => {
-    set((state) => ({
-      activities: {
-        ...state.activities,
-        [sessionPath]: {
-          status: "error" as const,
-          hasUnread: isActiveSession
-            ? (state.activities[sessionPath]?.hasUnread ?? false)
-            : true,
+    const occurredAt = new Date().toISOString();
+    let completion: ThreadCompletionEvent | null = null;
+
+    set((state) => {
+      const prev = state.activities[sessionPath];
+      if (prev?.status !== "error") {
+        completion = {
+          sessionPath,
+          state: "error",
+          occurredAt,
+        };
+      }
+
+      const next: SessionActivity = {
+        status: "error",
+        hasUnread: isActiveSession ? (prev?.hasUnread ?? false) : true,
+        completionState: "error",
+        completedAt: prev?.completedAt ?? occurredAt,
+      };
+
+      if (
+        prev
+        && prev.status === next.status
+        && prev.hasUnread === next.hasUnread
+        && prev.completionState === next.completionState
+        && prev.completedAt === next.completedAt
+      ) {
+        completion = null;
+        return state;
+      }
+
+      return {
+        activities: {
+          ...state.activities,
+          [sessionPath]: next,
         },
-      },
-    }));
+      };
+    });
+
+    return completion;
   },
 
   clearUnread: (sessionPath) => {
@@ -181,9 +265,9 @@ export function selectWorkspaceActivityByPrefix(
         continue;
       }
       if (activity.status === "running") runningCount++;
-      if (activity.status === "error") errorCount++;
+      if (activity.status === "error" || activity.completionState === "error") errorCount++;
       // Don't double-count: errors already shown via errorCount
-      if (activity.hasUnread && activity.status !== "error") unreadCount++;
+      if (activity.hasUnread && activity.completionState !== "error") unreadCount++;
     }
 
     return { runningCount, errorCount, unreadCount };

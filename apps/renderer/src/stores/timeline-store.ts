@@ -2,6 +2,13 @@ import { create } from "zustand";
 import type { ModelRef, SessionEvent, SessionSnapshot, SessionStats, TimelineMessage, TimelineNode } from "@picode/shared";
 
 type TimelineStatus = "idle" | "running" | "error";
+export type ThreadCompletionState = "completed" | "finished" | "error";
+
+export interface ThreadCompletion {
+  state: ThreadCompletionState;
+  finishedAt: string | null;
+  detail?: string | null;
+}
 
 interface TimelineStore {
   nodes: TimelineNode[];
@@ -9,11 +16,13 @@ interface TimelineStore {
   streamingText: string;
   streamingThinking: string;
   status: TimelineStatus;
+  threadCompletion: ThreadCompletion | null;
+  pendingThreadCompletionAt: string | null;
   stats: SessionStats | null;
   model: ModelRef | null;
   thinkingLevel: string | null;
   error: string | null;
-  loadSnapshot: (snapshot: SessionSnapshot) => void;
+  loadSnapshot: (snapshot: SessionSnapshot, fallbackThreadCompletion?: ThreadCompletion | null) => void;
   clear: () => void;
   appendUserMessage: (text: string, images?: string[]) => void;
   setModel: (model: ModelRef | null) => void;
@@ -235,25 +244,85 @@ const replaceToolNode = (nodes: TimelineNode[], toolCallId: string, nextNode: Ti
   return nodes.map((node, currentIndex) => (currentIndex === targetIndex ? nextNode : node));
 };
 
+const getLatestNodeTimestamp = (nodes: TimelineNode[]): string | null => {
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const node = nodes[i];
+    if (
+      (node?.type === "assistant" || node?.type === "thinking" || node?.type === "system" || node?.type === "user")
+      && typeof node.timestamp === "string"
+    ) {
+      return node.timestamp;
+    }
+  }
+
+  return null;
+};
+
+const inferThreadCompletionFromNodes = (nodes: TimelineNode[]): ThreadCompletion | null => {
+  let lastUserIndex = -1;
+
+  for (let i = 0; i < nodes.length; i += 1) {
+    if (nodes[i]?.type === "user") {
+      lastUserIndex = i;
+    }
+  }
+
+  if (lastUserIndex === -1 || lastUserIndex >= nodes.length - 1) {
+    return null;
+  }
+
+  const terminalNodes = nodes.slice(lastUserIndex + 1);
+  const completedToolCallIds = new Set(
+    terminalNodes
+      .filter((node): node is Extract<TimelineNode, { type: "tool_result" }> => node.type === "tool_result")
+      .map((node) => node.toolCallId),
+  );
+
+  const hasPendingToolCalls = terminalNodes.some(
+    (node) => node.type === "tool_call" && !completedToolCallIds.has(node.toolCallId),
+  );
+  if (hasPendingToolCalls) {
+    return null;
+  }
+
+  const lastTerminalNode = [...terminalNodes].reverse().find((node) =>
+    node.type === "assistant" || node.type === "system" || node.type === "tool_result",
+  );
+  if (!lastTerminalNode) {
+    return null;
+  }
+
+  return {
+    state: lastTerminalNode.type === "tool_result" && lastTerminalNode.isError ? "error" : "finished",
+    finishedAt: getLatestNodeTimestamp(nodes),
+    detail: null,
+  };
+};
+
 export const useTimelineStore = create<TimelineStore>((set) => ({
   nodes: [],
   streamingMessageId: null,
   streamingText: "",
   streamingThinking: "",
   status: "idle",
+  threadCompletion: null,
+  pendingThreadCompletionAt: null,
   stats: null,
   model: null,
   thinkingLevel: null,
   error: null,
-  loadSnapshot: (snapshot) => {
+  loadSnapshot: (snapshot, fallbackThreadCompletion) => {
     cancelPendingIdle();
     resetPendingMessageDelta();
+    const inferredThreadCompletion = inferThreadCompletionFromNodes(snapshot.timeline);
     set({
       nodes: snapshot.timeline,
       streamingMessageId: null,
       streamingText: "",
       streamingThinking: "",
       status: "idle",
+      threadCompletion: inferredThreadCompletion ?? fallbackThreadCompletion ?? null,
+      pendingThreadCompletionAt: null,
       stats: snapshot.stats,
       model: snapshot.model,
       thinkingLevel: snapshot.thinkingLevel,
@@ -269,6 +338,8 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
       streamingText: "",
       streamingThinking: "",
       status: "idle",
+      threadCompletion: null,
+      pendingThreadCompletionAt: null,
       stats: null,
       model: null,
       thinkingLevel: null,
@@ -292,6 +363,9 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
           timestamp: new Date().toISOString(),
         },
       ],
+      threadCompletion: null,
+      pendingThreadCompletionAt: null,
+      error: null,
     }));
   },
   setModel: (model) => {
@@ -313,14 +387,28 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
             }
 
             idleDebounceTimer = undefined;
-            set((state) => ({
-              status: "idle",
-              error: null,
-              nodes: finalizePendingToolCalls(state.nodes, "Completed", false),
-              streamingMessageId: null,
-              streamingText: "",
-              streamingThinking: "",
-            }));
+            set((state) => {
+              const nextNodes = finalizePendingToolCalls(state.nodes, "Completed", false);
+              const inferredThreadCompletion = inferThreadCompletionFromNodes(nextNodes);
+
+              return {
+                status: "idle",
+                threadCompletion: inferredThreadCompletion
+                  ?? (state.pendingThreadCompletionAt
+                    ? {
+                        state: "finished",
+                        finishedAt: state.pendingThreadCompletionAt,
+                        detail: null,
+                      }
+                    : state.threadCompletion),
+                pendingThreadCompletionAt: null,
+                error: null,
+                nodes: nextNodes,
+                streamingMessageId: null,
+                streamingText: "",
+                streamingThinking: "",
+              };
+            });
           }, IDLE_DEBOUNCE_MS);
           return;
         }
@@ -329,12 +417,23 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
         cancelPendingIdle();
 
         if (event.status === "running") {
-          set({ status: "running", error: null });
+          set({
+            status: "running",
+            threadCompletion: null,
+            pendingThreadCompletionAt: null,
+            error: null,
+          });
           return;
         }
 
         set((state) => ({
           status: event.status,
+          threadCompletion: {
+            state: "error",
+            finishedAt: new Date().toISOString(),
+            detail: event.error ?? null,
+          },
+          pendingThreadCompletionAt: null,
           error: event.error ?? null,
           nodes: finalizePendingToolCalls(state.nodes, "Aborted", true),
           streamingMessageId: null,
@@ -350,6 +449,8 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
         set((state) => ({
           nodes: [...state.nodes, { type: "turn_start", id: generateTimelineId("turn-start") }],
           status: "running",
+          threadCompletion: null,
+          pendingThreadCompletionAt: null,
           error: null,
         }));
         return;
@@ -357,6 +458,7 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
       case "turn_end": {
         set((state) => ({
           nodes: [...state.nodes, { type: "turn_end", id: generateTimelineId("turn-end") }],
+          pendingThreadCompletionAt: new Date().toISOString(),
         }));
         return;
       }
@@ -375,6 +477,8 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
           streamingText: "",
           streamingThinking: "",
           status: "running",
+          threadCompletion: null,
+          pendingThreadCompletionAt: null,
           error: null,
         }));
         return;
@@ -414,6 +518,9 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
             },
           ],
           status: "running",
+          threadCompletion: null,
+          pendingThreadCompletionAt: null,
+          error: null,
         }));
         return;
       }
@@ -455,7 +562,12 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
       case "compaction_start": {
         resetPendingMessageDelta();
         cancelPendingIdle();
-        set({ status: "running" });
+        set({
+          status: "running",
+          threadCompletion: null,
+          pendingThreadCompletionAt: null,
+          error: null,
+        });
         return;
       }
       case "compaction_end": {
@@ -469,6 +581,12 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
         cancelPendingIdle();
         set((state) => ({
           status: "error",
+          threadCompletion: {
+            state: "error",
+            finishedAt: new Date().toISOString(),
+            detail: event.error,
+          },
+          pendingThreadCompletionAt: null,
           error: event.error,
           nodes: finalizePendingToolCalls(state.nodes, "Aborted", true),
           streamingMessageId: null,

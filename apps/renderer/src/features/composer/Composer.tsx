@@ -1,5 +1,5 @@
 import type { Annotation } from "@picode/shared";
-import { ClipboardList, Paperclip, X } from "lucide-react";
+import { ChevronDown, ClipboardList, MonitorPlay, Paperclip, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { api } from "../../api";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
@@ -12,6 +12,7 @@ import { asWorkflow, isSessionAction, type CommandItem } from "../commands/comma
 import { SESSION_ACTIONS } from "../commands/session-actions";
 import { AnnotationChip } from "../preview/AnnotationChip";
 import { CommandList } from "./CommandList";
+import { ComposerActionChip } from "./ComposerActionChip";
 import { ModelPicker } from "./ModelPicker";
 import { OpenAIFastModeToggle } from "./OpenAIFastModeToggle";
 import { PromptInput } from "./PromptInput";
@@ -49,11 +50,14 @@ const CLAUDE_COMMAND: CommandItem = {
 export function Composer() {
   const [prompt, setPrompt] = useState("");
   const [planMode, setPlanMode] = useState(false);
+  const [showAdvancedControls, setShowAdvancedControls] = useState(false);
   const [commandListDismissedAt, setCommandListDismissedAt] = useState<string | null>(null);
   const [attachedImages, setAttachedImages] = useState<Array<{ data: string; mimeType: string; preview: string }>>([]);
   const commands = useCommandStore((s) => s.commands);
   const [commandIndex, setCommandIndex] = useState(0);
   const activeSessionPath = useSessionStore((s) => s.activeSessionPath);
+  const previewOpen = usePreviewStore((s) => s.isOpen);
+  const togglePreview = usePreviewStore((s) => s.togglePreview);
   const annotations = usePreviewStore((s) => s.annotations);
   const removeAnnotation = usePreviewStore((s) => s.removeAnnotation);
   const clearAnnotations = usePreviewStore((s) => s.clearAnnotations);
@@ -99,6 +103,7 @@ export function Composer() {
       void useCommandStore.getState().loadCommands(activeSessionPath);
     } else {
       useCommandStore.getState().clear();
+      setShowAdvancedControls(false);
     }
   }, [activeSessionPath]);
 
@@ -127,6 +132,23 @@ export function Composer() {
     };
     reader.readAsDataURL(file);
   }, []);
+
+  const handleAttachImages = useCallback(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.multiple = true;
+    input.onchange = () => {
+      if (!input.files) {
+        return;
+      }
+
+      for (const file of Array.from(input.files)) {
+        handleImageFile(file);
+      }
+    };
+    input.click();
+  }, [handleImageFile]);
 
   const handleSend = useCallback(async () => {
     const text = prompt.trim();
@@ -343,51 +365,62 @@ export function Composer() {
             }}
             value={prompt}
           />
+
+          {showAdvancedControls ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/50 bg-background/60 px-2.5 py-2">
+              <div className="mr-1 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                Advanced
+              </div>
+              <ModelPicker />
+              <ThinkingPicker />
+              <OpenAIFastModeToggle />
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <ModelPicker />
-              <OpenAIFastModeToggle />
-              <button
-                className="flex items-center gap-1 rounded-md border border-border px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted"
-                onClick={() => {
-                  const input = document.createElement("input");
-                  input.type = "file";
-                  input.accept = "image/*";
-                  input.multiple = true;
-                  input.onchange = () => {
-                    if (!input.files) {
-                      return;
-                    }
-
-                    for (const file of Array.from(input.files)) {
-                      handleImageFile(file);
-                    }
-                  };
-                  input.click();
-                }}
-                title="Attach image"
-                type="button"
+              <ComposerActionChip
+                active={previewOpen}
+                onClick={togglePreview}
+                title={previewOpen ? "Hide preview" : "Show preview"}
               >
-                <Paperclip className="size-4" />
-              </button>
-              <ThinkingPicker />
-              <button
-                className={`flex items-center gap-1 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors ${
-                  planMode
-                    ? "border-purple-500/50 bg-purple-500/10 text-purple-400"
-                    : "border-border text-muted-foreground hover:bg-muted"
-                }`}
+                <MonitorPlay className="size-3.5" />
+                <span>Preview</span>
+              </ComposerActionChip>
+
+              <ComposerActionChip onClick={handleAttachImages} title="Attach image">
+                <Paperclip className="size-3.5" />
+                <span>Image</span>
+                {attachedImages.length > 0 ? (
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-foreground">{attachedImages.length}</span>
+                ) : null}
+              </ComposerActionChip>
+
+              <ComposerActionChip
+                active={planMode}
                 onClick={() => {
                   setPlanMode((current) => !current);
                 }}
                 title={planMode
                   ? "Plan mode: Agent will propose changes without executing"
                   : "Chat mode: Agent will execute changes directly"}
-                type="button"
               >
                 <ClipboardList className="size-3.5" />
-                {planMode ? "Plan" : "Chat"}
-              </button>
+                <span>Plan</span>
+              </ComposerActionChip>
+
+              <ComposerActionChip
+                active={showAdvancedControls}
+                onClick={() => {
+                  setShowAdvancedControls((current) => !current);
+                }}
+                title={showAdvancedControls ? "Hide advanced controls" : "Show advanced controls"}
+              >
+                <SlidersHorizontal className="size-3.5" />
+                <span>Advanced</span>
+                <ChevronDown className={`size-3.5 transition-transform ${showAdvancedControls ? "rotate-180" : ""}`} />
+              </ComposerActionChip>
+
               <span className="ml-1 text-[11px] text-muted-foreground/50">⌘/Ctrl + Enter</span>
             </div>
             <SendButton

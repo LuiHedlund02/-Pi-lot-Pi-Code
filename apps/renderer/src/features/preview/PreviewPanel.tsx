@@ -1,6 +1,5 @@
 import { AlertTriangle, Loader2, MonitorPlay, RotateCw, Search } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
-import { api } from "../../api";
 import { usePreviewStore } from "../../stores/preview-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import { AnnotationOverlay } from "./AnnotationOverlay";
@@ -51,7 +50,7 @@ export function PreviewPanel() {
   const setHoveredElement = usePreviewStore((state) => state.setHoveredElement);
   const setInspectMode = usePreviewStore((state) => state.setInspectMode);
   const setUrl = usePreviewStore((state) => state.setUrl);
-  const setDetecting = usePreviewStore((state) => state.setDetecting);
+  const detectServerForWorkspace = usePreviewStore((state) => state.detectServer);
   const setLastError = usePreviewStore((state) => state.setLastError);
 
   const activeWorkspaceId = useWorkspaceStore((state) => state.activeWorkspaceId);
@@ -62,22 +61,14 @@ export function PreviewPanel() {
   const showWebview = Boolean(url && preloadPath && !ownDevServer);
 
   const detectServer = useCallback(async () => {
-    const cwd = activeWorkspace?.cwd ?? "";
-    setDetecting(true);
-    setLastError(null);
-    try {
-      const result = await api.detectDevServer(cwd);
-      if (result?.url) {
-        setUrl(result.url);
-      } else {
-        setLastError("No dev server detected. Try ports 3000, 5173, 8080… or enter a URL manually.");
-      }
-    } catch (error) {
-      setLastError(error instanceof Error ? error.message : "Failed to detect dev server.");
-    } finally {
-      setDetecting(false);
+    const cwd = activeWorkspace?.cwd;
+    if (!cwd) {
+      setLastError("Open a workspace to auto-detect a dev server.");
+      return;
     }
-  }, [activeWorkspace, setDetecting, setLastError, setUrl]);
+
+    await detectServerForWorkspace(cwd, activeWorkspaceId);
+  }, [activeWorkspace?.cwd, activeWorkspaceId, detectServerForWorkspace, setLastError]);
 
   const refresh = useCallback(() => {
     if (!webviewRef.current) {

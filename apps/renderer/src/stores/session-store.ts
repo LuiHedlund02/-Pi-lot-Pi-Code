@@ -3,7 +3,7 @@ import type { SessionMeta } from "@picode/shared";
 import { api } from "../api";
 import { useSessionActivityStore } from "./session-activity-store";
 import { useSettingsStore } from "./settings-store";
-import { useTimelineStore } from "./timeline-store";
+import { useTimelineStore, type ThreadCompletion } from "./timeline-store";
 import { useWorkspaceStore } from "./workspace-store";
 
 interface SessionStore {
@@ -152,7 +152,15 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     useWorkspaceStore.getState().setActiveWorkspace(workspaceId);
 
     const snapshot = await api.openSession(sessionPath);
-    useTimelineStore.getState().loadSnapshot(snapshot);
+    const activity = useSessionActivityStore.getState().activities[sessionPath];
+    const fallbackThreadCompletion: ThreadCompletion | null = activity?.completionState
+      ? {
+          state: activity.completionState,
+          finishedAt: activity.completedAt,
+          detail: null,
+        }
+      : null;
+    useTimelineStore.getState().loadSnapshot(snapshot, fallbackThreadCompletion);
 
     // Clear unread flag when user opens a session
     useSessionActivityStore.getState().clearUnread(sessionPath);

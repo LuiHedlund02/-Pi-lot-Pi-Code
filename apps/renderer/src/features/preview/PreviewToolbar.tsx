@@ -26,10 +26,8 @@ export function PreviewToolbar({ onRefresh, onDetect, detecting }: PreviewToolba
 
   const navigate = () => {
     const nextUrl = draftUrl.trim();
-    setDraftUrl(nextUrl || url);
-    if (nextUrl) {
-      setUrl(nextUrl);
-    }
+    setDraftUrl(nextUrl);
+    setUrl(nextUrl);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -50,7 +48,7 @@ export function PreviewToolbar({ onRefresh, onDetect, detecting }: PreviewToolba
           setDraftUrl(event.target.value);
         }}
         onKeyDown={handleKeyDown}
-        placeholder="http://localhost:5173"
+        placeholder="http://localhost:3000"
         spellCheck={false}
         type="text"
         value={draftUrl}

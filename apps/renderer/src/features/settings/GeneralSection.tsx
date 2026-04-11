@@ -1,4 +1,4 @@
-import { Gauge, Palette, Sparkles } from "lucide-react";
+import { Bell, Gauge, MonitorPlay, Palette, Sparkles } from "lucide-react";
 import { useSettingsStore } from "../../stores/settings-store";
 
 const THINKING_LEVELS = ["low", "medium", "high", "max"] as const;
@@ -69,6 +69,71 @@ export function GeneralSection() {
               className="h-4 w-4 rounded border-border bg-background"
               onChange={(event) => {
                 void useSettingsStore.getState().updateSettings({ openAIFastMode: event.target.checked });
+              }}
+              type="checkbox"
+            />
+          </label>
+        </div>
+
+        <div className="rounded-xl border border-border bg-background/60 p-4">
+          <label className="flex items-center justify-between gap-4">
+            <div className="pr-4">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <MonitorPlay className="size-4 text-muted-foreground" />
+                <span>Preview auto-detect</span>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Restore the preview URL and open state between launches, then auto-detect a dev server when no preview URL is
+                saved yet or when you switch to a different project.
+              </p>
+            </div>
+            <input
+              checked={settings.previewAutoDetect ?? true}
+              className="h-4 w-4 rounded border-border bg-background"
+              onChange={(event) => {
+                void useSettingsStore.getState().updateSettings({ previewAutoDetect: event.target.checked });
+              }}
+              type="checkbox"
+            />
+          </label>
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-border bg-background/60 p-4">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <Bell className="size-4 text-muted-foreground" />
+            <span>Completion notifications</span>
+          </div>
+
+          <label className="flex items-start justify-between gap-4 rounded-lg border border-border/60 bg-background/50 px-3 py-3">
+            <div className="pr-4">
+              <div className="text-sm font-medium">In-app thread completion toasts</div>
+              <p className="mt-1 text-sm text-muted-foreground">Show a toast when a thread finishes in the background.</p>
+            </div>
+            <input
+              checked={settings.inAppCompletionNotifications ?? true}
+              className="mt-1 h-4 w-4 rounded border-border bg-background"
+              onChange={(event) => {
+                const checked = event.target.checked;
+                void useSettingsStore.getState().updateSettings({
+                  inAppCompletionNotifications: checked,
+                  notifyOnActiveThreadCompletion: checked ? settings.notifyOnActiveThreadCompletion : false,
+                });
+              }}
+              type="checkbox"
+            />
+          </label>
+
+          <label className="flex items-start justify-between gap-4 rounded-lg border border-border/60 bg-background/50 px-3 py-3">
+            <div className="pr-4">
+              <div className="text-sm font-medium">Also notify for the active thread</div>
+              <p className="mt-1 text-sm text-muted-foreground">Keep completion toasts on even while you are already viewing that conversation.</p>
+            </div>
+            <input
+              checked={(settings.inAppCompletionNotifications ?? true) && (settings.notifyOnActiveThreadCompletion ?? false)}
+              className="mt-1 h-4 w-4 rounded border-border bg-background"
+              disabled={!(settings.inAppCompletionNotifications ?? true)}
+              onChange={(event) => {
+                void useSettingsStore.getState().updateSettings({ notifyOnActiveThreadCompletion: event.target.checked });
               }}
               type="checkbox"
             />

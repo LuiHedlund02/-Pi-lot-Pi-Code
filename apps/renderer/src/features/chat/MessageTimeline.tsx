@@ -191,17 +191,16 @@ export function MessageTimeline() {
 
   useEffect(() => {
     if (!activeSessionPath) return;
+    let frame2: number | null = null;
     const frame1 = window.requestAnimationFrame(() => {
-      const frame2 = window.requestAnimationFrame(() => {
+      frame2 = window.requestAnimationFrame(() => {
         scrollToBottom("auto");
       });
-      (frame1 as unknown as { next?: number }).next = frame2;
     });
     return () => {
       window.cancelAnimationFrame(frame1);
-      const next = (frame1 as unknown as { next?: number }).next;
-      if (typeof next === "number") {
-        window.cancelAnimationFrame(next);
+      if (typeof frame2 === "number") {
+        window.cancelAnimationFrame(frame2);
       }
     };
   }, [activeSessionPath, scrollToBottom]);

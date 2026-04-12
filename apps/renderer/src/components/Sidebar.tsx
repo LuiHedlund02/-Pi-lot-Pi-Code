@@ -58,7 +58,7 @@ function normalizeTagList(tags: string[]): string[] {
 function getStatusInfo(
   status: SessionStatus,
   hasUnread: boolean,
-  completionState: "completed" | "finished" | "error" | null,
+  completionState: "completed" | "finished" | "review_needed" | "needs_input" | "error" | null,
 ) {
   switch (status) {
     case "running":
@@ -70,16 +70,24 @@ function getStatusInfo(
       return {
         color: completionState === "error"
           ? "bg-red-400"
-          : hasUnread
-            ? "bg-blue-400"
-            : "bg-emerald-400",
+          : completionState === "review_needed"
+            ? "bg-amber-400"
+            : completionState === "needs_input"
+              ? "bg-sky-400"
+              : hasUnread
+                ? "bg-blue-400"
+                : "bg-emerald-400",
         label: completionState === "error"
           ? "Error"
-          : completionState === "finished" || completionState === "completed"
-            ? "Finished"
-            : hasUnread
-              ? "New activity"
-              : "Ready",
+          : completionState === "review_needed"
+            ? "Review needed"
+            : completionState === "needs_input"
+              ? "Needs input"
+              : completionState === "finished" || completionState === "completed"
+                ? "Finished"
+                : hasUnread
+                  ? "New activity"
+                  : "Ready",
         animate: false,
       };
   }

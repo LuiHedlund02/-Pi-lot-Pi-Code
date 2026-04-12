@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { ModelRef, SessionEvent, SessionSnapshot, SessionStats, TimelineMessage, TimelineNode } from "@picode/shared";
 
 type TimelineStatus = "idle" | "running" | "error";
-export type ThreadCompletionState = "completed" | "finished" | "error";
+export type ThreadCompletionState = "completed" | "finished" | "review_needed" | "needs_input" | "error";
 
 export interface ThreadCompletion {
   state: ThreadCompletionState;
@@ -24,6 +24,7 @@ interface TimelineStore {
   error: string | null;
   loadSnapshot: (snapshot: SessionSnapshot, fallbackThreadCompletion?: ThreadCompletion | null) => void;
   clear: () => void;
+  setNeedsInput: () => void;
   appendUserMessage: (text: string, images?: string[]) => void;
   setModel: (model: ModelRef | null) => void;
   setThinkingLevel: (level: string | null) => void;
@@ -94,6 +95,7 @@ const flushPendingMessageDelta = (set: StoreSetter) => {
     streamingText: state.streamingText + delta.textDelta,
     streamingThinking: state.streamingThinking + delta.thinkingDelta,
     status: "running",
+    threadCompletion: clearNeedsInputCompletion(state.threadCompletion),
   }));
 };
 
@@ -258,6 +260,52 @@ const getLatestNodeTimestamp = (nodes: TimelineNode[]): string | null => {
   return null;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+const extractToolPath = (args: unknown): string | null => {
+  if (!isRecord(args)) {
+    return null;
+  }
+
+  const path = args.path ?? args.file_path;
+  return typeof path === "string" && path.length > 0 ? path : null;
+};
+
+const hasChangedLinesInDiff = (diff: string): boolean => diff.split(/\r?\n/).some((rawLine) => {
+  if (rawLine.length === 0) return false;
+  if (rawLine.startsWith("+++") || rawLine.startsWith("---") || rawLine.startsWith("@@")) return false;
+  return rawLine[0] === "+" || rawLine[0] === "-";
+});
+
+const toolResultHasFileChangeSignal = (node: TimelineNode): boolean => {
+  if (node.type !== "tool_result" || node.isError) {
+    return false;
+  }
+
+  const toolName = node.toolName?.toLowerCase?.() ?? "";
+  if (toolName !== "edit" && toolName !== "write") {
+    return false;
+  }
+
+  if (!extractToolPath(node.args)) {
+    return false;
+  }
+
+  const diffText = isRecord(node.details) && typeof node.details.diff === "string" ? node.details.diff : "";
+  if (diffText) {
+    return hasChangedLinesInDiff(diffText);
+  }
+
+  return toolName === "write";
+};
+
+const inferSuccessfulThreadCompletionState = (nodes: TimelineNode[]): Extract<ThreadCompletionState, "finished" | "review_needed"> =>
+  nodes.some(toolResultHasFileChangeSignal) ? "review_needed" : "finished";
+
+const clearNeedsInputCompletion = (threadCompletion: ThreadCompletion | null): ThreadCompletion | null => (
+  threadCompletion?.state === "needs_input" ? null : threadCompletion
+);
+
 const inferThreadCompletionFromNodes = (nodes: TimelineNode[]): ThreadCompletion | null => {
   let lastUserIndex = -1;
 
@@ -293,7 +341,9 @@ const inferThreadCompletionFromNodes = (nodes: TimelineNode[]): ThreadCompletion
   }
 
   return {
-    state: lastTerminalNode.type === "tool_result" && lastTerminalNode.isError ? "error" : "finished",
+    state: lastTerminalNode.type === "tool_result" && lastTerminalNode.isError
+      ? "error"
+      : inferSuccessfulThreadCompletionState(terminalNodes),
     finishedAt: getLatestNodeTimestamp(nodes),
     detail: null,
   };
@@ -321,7 +371,9 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
       streamingText: "",
       streamingThinking: "",
       status: "idle",
-      threadCompletion: inferredThreadCompletion ?? fallbackThreadCompletion ?? null,
+      threadCompletion: fallbackThreadCompletion?.state === "needs_input"
+        ? fallbackThreadCompletion
+        : inferredThreadCompletion ?? fallbackThreadCompletion ?? null,
       pendingThreadCompletionAt: null,
       stats: snapshot.stats,
       model: snapshot.model,
@@ -345,6 +397,22 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
       thinkingLevel: null,
       error: null,
     });
+  },
+  setNeedsInput: () => {
+    cancelPendingIdle();
+    resetPendingMessageDelta();
+    set((state) => (state.status === "error"
+      ? state
+      : {
+          status: "idle",
+          threadCompletion: {
+            state: "needs_input",
+            finishedAt: new Date().toISOString(),
+            detail: null,
+          },
+          pendingThreadCompletionAt: null,
+          error: null,
+        }));
   },
   appendUserMessage: (text, images) => {
     const trimmed = text.trim();
@@ -388,19 +456,22 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
 
             idleDebounceTimer = undefined;
             set((state) => {
-              const nextNodes = finalizePendingToolCalls(state.nodes, "Completed", false);
-              const inferredThreadCompletion = inferThreadCompletionFromNodes(nextNodes);
+              const awaitingInput = state.threadCompletion?.state === "needs_input";
+              const nextNodes = awaitingInput ? state.nodes : finalizePendingToolCalls(state.nodes, "Completed", false);
+              const inferredThreadCompletion = awaitingInput ? null : inferThreadCompletionFromNodes(nextNodes);
 
               return {
                 status: "idle",
-                threadCompletion: inferredThreadCompletion
-                  ?? (state.pendingThreadCompletionAt
-                    ? {
-                        state: "finished",
-                        finishedAt: state.pendingThreadCompletionAt,
-                        detail: null,
-                      }
-                    : state.threadCompletion),
+                threadCompletion: awaitingInput
+                  ? state.threadCompletion
+                  : inferredThreadCompletion
+                    ?? (state.pendingThreadCompletionAt
+                      ? {
+                          state: inferSuccessfulThreadCompletionState(nextNodes),
+                          finishedAt: state.pendingThreadCompletionAt,
+                          detail: null,
+                        }
+                      : state.threadCompletion),
                 pendingThreadCompletionAt: null,
                 error: null,
                 nodes: nextNodes,
@@ -497,6 +568,7 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
           streamingMessageId: null,
           streamingText: "",
           streamingThinking: "",
+          threadCompletion: clearNeedsInputCompletion(state.threadCompletion),
           error: null,
         }));
         return;
@@ -530,6 +602,7 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
         set((state) => ({
           nodes: updateToolPartialResult(state.nodes, event.toolCallId, event.partialResult),
           status: "running",
+          threadCompletion: clearNeedsInputCompletion(state.threadCompletion),
         }));
         return;
       }
@@ -548,6 +621,7 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
 
           return {
             nodes: replaceToolNode(state.nodes, event.toolCallId, nextNode),
+            threadCompletion: clearNeedsInputCompletion(state.threadCompletion),
           };
         });
         return;
@@ -573,7 +647,10 @@ export const useTimelineStore = create<TimelineStore>((set) => ({
       case "compaction_end": {
         resetPendingMessageDelta();
         cancelPendingIdle();
-        set((state) => ({ status: state.status === "error" ? state.status : "idle" }));
+        set((state) => ({
+          status: state.status === "error" ? state.status : "idle",
+          threadCompletion: clearNeedsInputCompletion(state.threadCompletion),
+        }));
         return;
       }
       case "error": {

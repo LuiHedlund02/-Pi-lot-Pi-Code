@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import type { ExtensionUIRequest } from "@picode/shared";
 import { X } from "lucide-react";
 import { api } from "../../api";
+import { useSessionActivityStore } from "../../stores/session-activity-store";
+import { useSessionStore } from "../../stores/session-store";
+import { useTimelineStore } from "../../stores/timeline-store";
 import { useUiStore } from "../../stores/ui-store";
 
 type ParsedSelectOption = { label: string; value: string };
@@ -93,6 +96,14 @@ export function ExtensionDialog() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => api.onExtensionUIRequest((nextRequest) => {
+    const activeSessionPath = useSessionStore.getState().activeSessionPath;
+    const isActiveSession = nextRequest.sessionPath === activeSessionPath;
+
+    useSessionActivityStore.getState().setNeedsInput(nextRequest.sessionPath, isActiveSession);
+    if (isActiveSession) {
+      useTimelineStore.getState().setNeedsInput();
+    }
+
     setRequest(nextRequest);
   }), []);
 
@@ -112,6 +123,16 @@ export function ExtensionDialog() {
     }
   }, [inputConfig]);
 
+  const clearNeedsInputState = (sessionPath: string) => {
+    useSessionActivityStore.getState().clearNeedsInput(sessionPath);
+    if (useSessionStore.getState().activeSessionPath === sessionPath) {
+      const currentCompletion = useTimelineStore.getState().threadCompletion;
+      if (currentCompletion?.state === "needs_input") {
+        useTimelineStore.setState({ threadCompletion: null });
+      }
+    }
+  };
+
   const respond = async (response: unknown) => {
     if (!request) {
       return;
@@ -120,6 +141,7 @@ export function ExtensionDialog() {
     setSubmitting(true);
     try {
       await api.respondToExtensionUI(request.requestId, response);
+      clearNeedsInputState(request.sessionPath);
       setRequest(null);
       setSelectValue("");
       setInputValue("");
@@ -147,6 +169,7 @@ export function ExtensionDialog() {
 
       event.preventDefault();
       void api.respondToExtensionUI(request.requestId, request.type === "confirm" ? false : null).then(() => {
+        clearNeedsInputState(request.sessionPath);
         setRequest(null);
       });
     };

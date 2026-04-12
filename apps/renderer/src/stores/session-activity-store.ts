@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 type SessionStatus = "idle" | "running" | "error";
-export type ThreadCompletionState = "finished" | "error";
+export type ThreadCompletionState = "finished" | "review_needed" | "needs_input" | "error";
 
 export interface ThreadCompletionEvent {
   sessionPath: string;
@@ -37,6 +37,12 @@ interface SessionActivityStore {
    */
   handleErrorEvent: (sessionPath: string, isActiveSession: boolean) => ThreadCompletionEvent | null;
 
+  /** Mark a session as waiting on extension UI input */
+  setNeedsInput: (sessionPath: string, isActiveSession: boolean) => void;
+
+  /** Clear needs_input when agent activity resumes */
+  clearNeedsInput: (sessionPath: string) => void;
+
   /** Clear unread flag for a session (called when user opens it) */
   clearUnread: (sessionPath: string) => void;
 
@@ -70,8 +76,9 @@ export const useSessionActivityStore = create<SessionActivityStore>((set) => ({
       const suppressCompletion = options?.suppressCompletion === true;
       const completionStateOverride = options?.completionStateOverride ?? null;
       const occurredAt = new Date().toISOString();
+      const isAwaitingInput = prev?.completionState === "needs_input";
 
-      const finished = !suppressCompletion && wasRunning && status === "idle";
+      const finished = !suppressCompletion && wasRunning && status === "idle" && !isAwaitingInput;
       const failed = status === "error" && prev?.status !== "error";
       const completionState = failed
         ? "error"
@@ -100,15 +107,19 @@ export const useSessionActivityStore = create<SessionActivityStore>((set) => ({
         completionState:
           status === "running"
             ? null
-            : completionState
-              ? completionState
-              : (prev?.completionState ?? null),
+            : isAwaitingInput && status === "idle"
+              ? "needs_input"
+              : completionState
+                ? completionState
+                : (prev?.completionState ?? null),
         completedAt:
           status === "running"
             ? null
-            : completionState || failed
-              ? occurredAt
-              : (prev?.completedAt ?? null),
+            : isAwaitingInput && status === "idle"
+              ? (prev?.completedAt ?? occurredAt)
+              : completionState || failed
+                ? occurredAt
+                : (prev?.completedAt ?? null),
       };
 
       if (
@@ -171,6 +182,57 @@ export const useSessionActivityStore = create<SessionActivityStore>((set) => ({
     });
 
     return completion;
+  },
+
+  setNeedsInput: (sessionPath, isActiveSession) => {
+    const occurredAt = new Date().toISOString();
+
+    set((state) => {
+      const prev = state.activities[sessionPath];
+      const next: SessionActivity = {
+        status: prev?.status === "error" ? "error" : "idle",
+        hasUnread: isActiveSession ? (prev?.hasUnread ?? false) : true,
+        completionState: prev?.status === "error" ? "error" : "needs_input",
+        completedAt: prev?.status === "error" ? (prev?.completedAt ?? occurredAt) : occurredAt,
+      };
+
+      if (
+        prev
+        && prev.status === next.status
+        && prev.hasUnread === next.hasUnread
+        && prev.completionState === next.completionState
+        && prev.completedAt === next.completedAt
+      ) {
+        return state;
+      }
+
+      return {
+        activities: {
+          ...state.activities,
+          [sessionPath]: next,
+        },
+      };
+    });
+  },
+
+  clearNeedsInput: (sessionPath) => {
+    set((state) => {
+      const prev = state.activities[sessionPath];
+      if (!prev || prev.completionState !== "needs_input") {
+        return state;
+      }
+
+      return {
+        activities: {
+          ...state.activities,
+          [sessionPath]: {
+            ...prev,
+            completionState: null,
+            completedAt: null,
+          },
+        },
+      };
+    });
   },
 
   clearUnread: (sessionPath) => {

@@ -25,10 +25,22 @@ export function StatusBar() {
   const completionLabel = threadCompletion
     ? threadCompletion.state === "error"
       ? "Thread failed"
-      : threadCompletion.state === "finished"
-        ? "Thread finished"
-        : "Thread complete"
+      : threadCompletion.state === "review_needed"
+        ? "Review needed"
+        : threadCompletion.state === "needs_input"
+          ? "Needs input"
+          : threadCompletion.state === "finished"
+            ? "Thread finished"
+            : "Thread complete"
     : null;
+
+  const completionColor = threadCompletion?.state === "error"
+    ? "text-red-400"
+    : threadCompletion?.state === "review_needed"
+      ? "text-amber-400"
+      : threadCompletion?.state === "needs_input"
+        ? "text-sky-400"
+        : "text-emerald-400";
 
   return (
     <footer className="flex h-8 items-center justify-between border-t border-border px-4 text-xs text-muted-foreground">
@@ -39,7 +51,7 @@ export function StatusBar() {
       <div className="truncate">{modelLabel}</div>
       <div className="flex items-center gap-2">
         {completionLabel ? (
-          <span className={threadCompletion?.state === "error" ? "text-red-400" : "text-emerald-400"}>{completionLabel}</span>
+          <span className={completionColor}>{completionLabel}</span>
         ) : null}
         <span>{messageCount} messages</span>
       </div>

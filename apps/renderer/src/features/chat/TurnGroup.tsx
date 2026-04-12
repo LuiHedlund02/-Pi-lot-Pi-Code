@@ -172,24 +172,47 @@ function TurnFooter({
 }
 
 function ThreadStatusBlock({ completion }: { completion: ThreadCompletion }) {
-  const isError = completion.state === "error";
-  const Icon = isError ? AlertTriangle : CheckCircle2;
-  const title = isError ? "Thread failed" : completion.state === "finished" ? "Thread finished" : "Thread complete";
+  const tone = completion.state === "error"
+    ? {
+        icon: AlertTriangle,
+        title: "Thread failed",
+        panelClass: "border-red-500/30 bg-red-500/10 text-red-200",
+        secondaryClass: "text-red-200/80",
+        fallbackText: "The agent stopped with an error.",
+      }
+    : completion.state === "review_needed"
+      ? {
+          icon: CheckCircle2,
+          title: "Review needed",
+          panelClass: "border-amber-500/30 bg-amber-500/10 text-amber-100",
+          secondaryClass: "text-amber-100/80",
+          fallbackText: "Files changed successfully. Review them before moving on.",
+        }
+      : completion.state === "needs_input"
+        ? {
+            icon: AlertTriangle,
+            title: "Needs input",
+            panelClass: "border-sky-500/30 bg-sky-500/10 text-sky-100",
+            secondaryClass: "text-sky-100/80",
+            fallbackText: "An extension is waiting for your input.",
+          }
+        : {
+            icon: CheckCircle2,
+            title: completion.state === "finished" ? "Thread finished" : "Thread complete",
+            panelClass: "border-emerald-500/25 bg-emerald-500/10 text-emerald-200",
+            secondaryClass: "text-emerald-200/80",
+            fallbackText: "The agent finished this thread.",
+          };
+  const Icon = tone.icon;
   const secondary = [completion.detail, formatClockTime(completion.finishedAt)].filter(Boolean).join(" • ");
 
   return (
-    <div
-      className={`mt-4 flex items-start gap-3 rounded-xl border px-3 py-3 text-sm ${
-        isError
-          ? "border-red-500/30 bg-red-500/10 text-red-200"
-          : "border-emerald-500/25 bg-emerald-500/10 text-emerald-200"
-      }`}
-    >
+    <div className={`mt-4 flex items-start gap-3 rounded-xl border px-3 py-3 text-sm ${tone.panelClass}`}>
       <Icon className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1">
-        <div className="font-medium">{title}</div>
-        <div className={`mt-1 text-xs ${isError ? "text-red-200/80" : "text-emerald-200/80"}`}>
-          {secondary || (isError ? "The agent stopped with an error." : "The agent finished this thread.")}
+        <div className="font-medium">{tone.title}</div>
+        <div className={`mt-1 text-xs ${tone.secondaryClass}`}>
+          {secondary || tone.fallbackText}
         </div>
       </div>
     </div>

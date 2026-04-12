@@ -1,4 +1,4 @@
-import { AppWindow, PanelLeftClose, PanelLeftOpen, Settings, Zap } from "lucide-react";
+import { AppWindow, PanelLeftClose, PanelLeftOpen, Search, Settings, Zap } from "lucide-react";
 import { usePreviewStore } from "../stores/preview-store";
 import { useUiStore } from "../stores/ui-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -8,6 +8,7 @@ export function TopBar() {
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
 
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
+  const commandPaletteOpen = useUiStore((s) => s.commandPaletteOpen);
   const previewOpen = usePreviewStore((s) => s.isOpen);
 
   const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId) ?? null;
@@ -35,6 +36,19 @@ export function TopBar() {
       </div>
 
       <div className="flex min-w-0 flex-1 justify-end gap-1">
+        <button
+          aria-label="Open command palette"
+          className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs transition hover:bg-muted hover:text-foreground ${commandPaletteOpen ? "border-primary/40 text-primary" : "border-border/60 text-muted-foreground"}`}
+          onClick={() => {
+            useUiStore.getState().toggleCommandPalette();
+          }}
+          title="Open command palette (⌘/Ctrl+K)"
+          type="button"
+        >
+          <Search className="size-3.5" />
+          <span className="hidden sm:inline">Command</span>
+          <span className="hidden rounded border border-border/70 px-1 py-0.5 text-[10px] text-muted-foreground md:inline">⌘K</span>
+        </button>
         <button
           aria-label="Toggle preview (⌘/Ctrl+P)"
           className={`inline-flex size-8 items-center justify-center rounded-md border border-transparent transition hover:bg-muted hover:text-foreground ${previewOpen ? "text-primary" : "text-muted-foreground"}`}

@@ -69,9 +69,16 @@ export interface RemoteSetEnabledResult {
   status: RemoteServerStatus;
 }
 
+export type NtfyNotificationCategory = "approval" | "completed" | "error";
+
+export type NtfyPriority = 1 | 2 | 3 | 4 | 5;
+
+export type NtfyPriorityConfig = Partial<Record<NtfyNotificationCategory, NtfyPriority>>;
+
 export interface NtfyConfig {
   enabled: boolean;
   topicUrl: string | null;
+  priorities?: NtfyPriorityConfig;
 }
 
 // ── IPC channel name constants ──────────────────────────────────────────────

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ExtensionUIRequest } from "@picode/shared";
 import { X } from "lucide-react";
 import { api } from "../../api";
+import { useUiStore } from "../../stores/ui-store";
 
 type ParsedSelectOption = { label: string; value: string };
 
@@ -126,6 +127,13 @@ export function ExtensionDialog() {
       setSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    useUiStore.getState().setExtensionDialogOpen(Boolean(request));
+    return () => {
+      useUiStore.getState().setExtensionDialogOpen(false);
+    };
+  }, [request]);
 
   useEffect(() => {
     if (!request) {

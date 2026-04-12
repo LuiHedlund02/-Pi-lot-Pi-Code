@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "r
 import { api } from "../../api";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useCommandStore } from "../../stores/command-store";
+import { useComposerStore } from "../../stores/composer-store";
 import { usePreviewStore } from "../../stores/preview-store";
 import { useSessionStore } from "../../stores/session-store";
 import { useTimelineStore } from "../../stores/timeline-store";
 import { useToastStore } from "../../stores/toast-store";
-import { asWorkflow, isSessionAction, type CommandItem } from "../commands/command-types";
-import { SESSION_ACTIONS } from "../commands/session-actions";
+import { buildCommandCatalog, filterCommandCatalog } from "../commands/command-catalog";
+import { isSessionAction, type CommandItem } from "../commands/command-types";
 import { AnnotationChip } from "../preview/AnnotationChip";
 import { CommandList } from "./CommandList";
 import { ComposerActionChip } from "./ComposerActionChip";
@@ -40,15 +41,12 @@ function formatAnnotationsContext(annotations: Annotation[]): string {
 
 const getErrorMessage = (error: unknown) => (error instanceof Error ? error.message : "Request failed.");
 
-const CLAUDE_COMMAND: CommandItem = {
-  kind: "workflow",
-  name: "claude",
-  description: "Delegate the next prompt to Claude Code as a subagent",
-  source: "prompt",
-};
-
 export function Composer() {
-  const [prompt, setPrompt] = useState("");
+  const prompt = useComposerStore((s) => s.draft);
+  const setPrompt = useComposerStore((s) => s.setDraft);
+  const clearPrompt = useComposerStore((s) => s.clearDraft);
+  const focusRequestKey = useComposerStore((s) => s.focusRequestKey);
+  const primeWorkflowCommand = useComposerStore((s) => s.primeWorkflowCommand);
   const [planMode, setPlanMode] = useState(false);
   const [showAdvancedControls, setShowAdvancedControls] = useState(false);
   const [commandListDismissedAt, setCommandListDismissedAt] = useState<string | null>(null);
@@ -77,22 +75,10 @@ export function Composer() {
   );
   const commandFilter = showCommands ? prompt.slice(1) : "";
 
-  const filteredCommands: CommandItem[] = useMemo(() => {
-    const merged: CommandItem[] = [
-      CLAUDE_COMMAND,
-      ...SESSION_ACTIONS,
-      ...commands.map(asWorkflow),
-    ];
-    if (!commandFilter) {
-      return merged;
-    }
-
-    const q = commandFilter.toLowerCase();
-    return merged.filter((c) =>
-      c.name.toLowerCase().includes(q)
-      || c.description?.toLowerCase().includes(q),
-    );
-  }, [commands, commandFilter]);
+  const filteredCommands: CommandItem[] = useMemo(
+    () => filterCommandCatalog(buildCommandCatalog(commands), commandFilter),
+    [commands, commandFilter],
+  );
 
   useEffect(() => {
     setCommandIndex(0);
@@ -111,13 +97,13 @@ export function Composer() {
     if (isSessionAction(cmd)) {
       void cmd.dispatch();
       setCommandIndex(-1);
-      setPrompt("");
+      clearPrompt();
       return;
     }
 
-    setPrompt(`/${cmd.name} `);
+    primeWorkflowCommand(cmd.name);
     setCommandIndex(-1);
-  }, []);
+  }, [clearPrompt, primeWorkflowCommand]);
 
   const handleImageFile = useCallback((file: File) => {
     const reader = new FileReader();
@@ -185,7 +171,7 @@ export function Composer() {
       ? attachedImages.map((img) => ({ data: img.data, mimeType: img.mimeType }))
       : undefined;
 
-    setPrompt("");
+    clearPrompt();
     const annotationSummary = currentAnnotations.length > 0
       ? `\n\n📌 ${currentAnnotations.length} UI annotation${currentAnnotations.length > 1 ? "s" : ""} attached`
       : "";
@@ -207,7 +193,7 @@ export function Composer() {
         error: getErrorMessage(error),
       });
     }
-  }, [attachedImages, clearAnnotations, planMode, prompt]);
+  }, [attachedImages, clearAnnotations, clearPrompt, planMode, prompt, setPrompt]);
 
   const handleAbort = useCallback(async () => {
     const sp = useSessionStore.getState().activeSessionPath;
@@ -350,6 +336,7 @@ export function Composer() {
           )}
           <PromptInput
             disabled={!activeSessionPath}
+            focusRequestKey={focusRequestKey}
             onChange={setPrompt}
             onKeyDown={handlePromptKeyDown}
             onSend={() => { void handleSend(); }}

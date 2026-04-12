@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   NtfyConfig,
+  NtfyNotificationCategory,
+  NtfyPriority,
   PendingTrustRequest,
   RemoteServerStatus,
   TrustedDevice,
@@ -36,6 +38,27 @@ interface StatusPresentation {
   message: string;
 }
 
+type NtfyPriorityDraft = Record<NtfyNotificationCategory, NtfyPriority>;
+
+const NTFY_PRIORITY_FIELDS: Array<{
+  key: NtfyNotificationCategory;
+  label: string;
+  description: string;
+  defaultPriority: NtfyPriority;
+}> = [
+  { key: "approval", label: "Approval requests", description: "Prompts that need your decision.", defaultPriority: 4 },
+  { key: "completed", label: "Completed tasks", description: "Sessions that finish successfully.", defaultPriority: 3 },
+  { key: "error", label: "Errors", description: "Sessions that fail or hit an error.", defaultPriority: 4 },
+];
+
+function getNtfyPriorityDraft(priorities?: NtfyConfig["priorities"]): NtfyPriorityDraft {
+  return {
+    approval: priorities?.approval ?? 4,
+    completed: priorities?.completed ?? 3,
+    error: priorities?.error ?? 4,
+  };
+}
+
 export function RemoteSection() {
   const [status, setStatus] = useState<RemoteServerStatus | null>(null);
   const [devices, setDevices] = useState<TrustedDevice[]>([]);
@@ -57,6 +80,7 @@ export function RemoteSection() {
   // Ntfy.sh config
   const [ntfyConfig, setNtfyConfig] = useState<NtfyConfig | null>(null);
   const [ntfyDraft, setNtfyDraft] = useState<string>("");
+  const [ntfyPrioritiesDraft, setNtfyPrioritiesDraft] = useState<NtfyPriorityDraft>(() => getNtfyPriorityDraft());
   const [ntfyBusy, setNtfyBusy] = useState(false);
   const [ntfyTestStatus, setNtfyTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const ntfyTestTimerRef = useRef<number | null>(null);
@@ -82,6 +106,7 @@ export function RemoteSection() {
         setPending(nextPending);
         setNtfyConfig(nextNtfy);
         setNtfyDraft(nextNtfy.topicUrl ?? "");
+        setNtfyPrioritiesDraft(getNtfyPriorityDraft(nextNtfy.priorities));
       } catch (error) {
         if (!cancelled) {
           console.error("Failed to load remote settings", error);
@@ -389,10 +414,23 @@ export function RemoteSection() {
   };
 
   // ── Ntfy.sh actions ──────────────────────────────────────────────────────
-  const ntfyDirty = (ntfyConfig?.topicUrl ?? "") !== ntfyDraft.trim();
+  const ntfyTopicDirty = (ntfyConfig?.topicUrl ?? "") !== ntfyDraft.trim();
+  const ntfyPrioritiesDirty = NTFY_PRIORITY_FIELDS.some(
+    ({ key, defaultPriority }) => (ntfyConfig?.priorities?.[key] ?? defaultPriority) !== ntfyPrioritiesDraft[key],
+  );
+  const ntfyDirty = ntfyTopicDirty || ntfyPrioritiesDirty;
   const ntfyEnabled = ntfyConfig?.enabled ?? false;
   const ntfyHasSavedUrl = Boolean(ntfyConfig?.topicUrl && ntfyConfig.topicUrl.length > 0);
   const canTestNtfy = ntfyEnabled && ntfyHasSavedUrl && !ntfyBusy && !ntfyDirty;
+
+  const buildNtfyConfigPayload = (enabled: boolean): NtfyConfig => {
+    const trimmed = ntfyDraft.trim();
+    return {
+      enabled,
+      topicUrl: trimmed.length > 0 ? trimmed : null,
+      priorities: { ...ntfyPrioritiesDraft },
+    };
+  };
 
   const showTransientNtfyMessage = (ok: boolean, message: string) => {
     setNtfyTestStatus({ ok, message });
@@ -413,14 +451,11 @@ export function RemoteSection() {
     try {
       // Persist any pending draft along with the toggle so the user gets
       // what-they-see-is-what-they-save behaviour.
-      const trimmed = ntfyDraft.trim();
-      const result = await api.remoteSetNtfyConfig({
-        enabled: !ntfyConfig.enabled,
-        topicUrl: trimmed.length > 0 ? trimmed : null,
-      });
+      const result = await api.remoteSetNtfyConfig(buildNtfyConfigPayload(!ntfyConfig.enabled));
       if (result.ok) {
         setNtfyConfig(result.config);
         setNtfyDraft(result.config.topicUrl ?? "");
+        setNtfyPrioritiesDraft(getNtfyPriorityDraft(result.config.priorities));
       } else if (result.message) {
         showTransientNtfyMessage(false, result.message);
       }
@@ -435,17 +470,14 @@ export function RemoteSection() {
     if (!ntfyConfig || ntfyBusy) {
       return;
     }
-    const trimmed = ntfyDraft.trim();
     setNtfyBusy(true);
     try {
-      const result = await api.remoteSetNtfyConfig({
-        enabled: ntfyConfig.enabled,
-        topicUrl: trimmed.length > 0 ? trimmed : null,
-      });
+      const result = await api.remoteSetNtfyConfig(buildNtfyConfigPayload(ntfyConfig.enabled));
       if (result.ok) {
         setNtfyConfig(result.config);
         setNtfyDraft(result.config.topicUrl ?? "");
-        showTransientNtfyMessage(true, "Notification topic saved.");
+        setNtfyPrioritiesDraft(getNtfyPriorityDraft(result.config.priorities));
+        showTransientNtfyMessage(true, "Notification settings saved.");
       } else if (result.message) {
         showTransientNtfyMessage(false, result.message);
       }
@@ -776,6 +808,39 @@ export function RemoteSection() {
           <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
             Install the ntfy app on your phone, pick a topic name, paste the full URL here. Pi Code will push approval
             requests, completion alerts, and errors to your phone.
+          </p>
+
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            {NTFY_PRIORITY_FIELDS.map(({ key, label, description, defaultPriority }) => (
+              <label className="space-y-2 rounded-lg border border-border/60 bg-card/50 p-3" key={key}>
+                <div>
+                  <div className="text-sm font-medium text-foreground">{label}</div>
+                  <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+                </div>
+                <select
+                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={ntfyBusy || ntfyConfig === null}
+                  onChange={(event) => {
+                    const nextPriority = Number(event.target.value) as NtfyPriority;
+                    setNtfyPrioritiesDraft((current) => ({
+                      ...current,
+                      [key]: nextPriority,
+                    }));
+                  }}
+                  value={String(ntfyPrioritiesDraft[key])}
+                >
+                  {[1, 2, 3, 4, 5].map((priority) => (
+                    <option key={priority} value={priority}>
+                      Priority {priority}{priority === defaultPriority ? " (default)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+
+          <p className="mt-3 text-[11px] text-muted-foreground">
+            Higher ntfy priority means a more prominent alert in the ntfy app.
           </p>
 
           <div className="mt-4 flex items-center justify-between gap-3">

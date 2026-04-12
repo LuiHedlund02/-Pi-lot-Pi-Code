@@ -9,6 +9,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ToastContainer } from "./components/ToastContainer";
 import { TopBar } from "./components/TopBar";
 import { ChatView } from "./features/chat/ChatView";
+import { CommandPalette } from "./features/commands/CommandPalette";
 import { ExtensionDialog } from "./features/extension-ui/ExtensionDialog";
 import { PreviewPanel } from "./features/preview/PreviewPanel";
 import { SettingsDialog } from "./features/settings/SettingsDialog";
@@ -56,10 +57,19 @@ function AppShell() {
   const handleTogglePreview = useCallback(() => {
     usePreviewStore.getState().togglePreview();
   }, []);
+  const handleToggleCommandPalette = useCallback(() => {
+    const { extensionDialogOpen, settingsOpen } = useUiStore.getState();
+    if (extensionDialogOpen || settingsOpen || workspaces.length === 0) {
+      return;
+    }
+
+    useUiStore.getState().toggleCommandPalette();
+  }, [workspaces.length]);
 
   useKeyboardShortcuts({
     onNewSession: handleNewSession,
     onTogglePreview: handleTogglePreview,
+    onToggleCommandPalette: workspaces.length > 0 ? handleToggleCommandPalette : undefined,
     onSettings: handleSettings,
   });
 
@@ -176,6 +186,12 @@ function AppShell() {
     previewUrlWorkspaceId,
   ]);
 
+  useEffect(() => {
+    if (workspaces.length === 0) {
+      useUiStore.getState().setCommandPaletteOpen(false);
+    }
+  }, [workspaces.length]);
+
   if (initializing || (workspaceLoading && workspaces.length === 0)) return <LoadingScreen />;
 
   if (workspaces.length === 0) {
@@ -202,6 +218,7 @@ function AppShell() {
         </main>
         <StatusBar />
       </div>
+      <CommandPalette />
       <SettingsDialog />
       <ExtensionDialog />
       <ToastContainer />

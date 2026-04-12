@@ -3,6 +3,7 @@ import { useEffect, useRef, type KeyboardEventHandler, type TextareaHTMLAttribut
 interface PromptInputProps {
   value: string;
   disabled?: boolean;
+  focusRequestKey?: number;
   onChange: (value: string) => void;
   onSend: () => void;
   onKeyDown?: KeyboardEventHandler<HTMLTextAreaElement>;
@@ -12,7 +13,15 @@ interface PromptInputProps {
   >;
 }
 
-export function PromptInput({ value, disabled, onChange, onSend, onKeyDown, textareaProps }: PromptInputProps) {
+export function PromptInput({
+  value,
+  disabled,
+  focusRequestKey,
+  onChange,
+  onSend,
+  onKeyDown,
+  textareaProps,
+}: PromptInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -24,6 +33,14 @@ export function PromptInput({ value, disabled, onChange, onSend, onKeyDown, text
     textarea.style.height = "0px";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
   }, [value]);
+
+  useEffect(() => {
+    if (!focusRequestKey || disabled) {
+      return;
+    }
+
+    textareaRef.current?.focus();
+  }, [disabled, focusRequestKey]);
 
   return (
     <textarea
